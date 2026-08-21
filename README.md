@@ -14,6 +14,8 @@ This is a script that allows you to install Ubuntu in your termux application wi
 
 **• If you have to use ubuntu in termux with a x86/i\*86 architecture or prefer ubuntu 19.10 you can use this branch -> https://github.com/MFDGaming/ubuntu-in-termux/tree/ubuntu19.10**
 
+**• The whole device filesystem is no longer mounted inside ubuntu by default. If you need it at `/host-rootfs`, uncomment the line that reads "command+=" -b /:/host-rootfs"" in the "startubuntu.sh" file. `/sdcard`, `/storage` and `/mnt` are still available**
+
 **• If you get an error message that says "Fatal Kernel too old" you have to uncomment the line that reads "command+=" -k 4.14.81"" (remove the # that is located in front of the line) in the "startubuntu.sh" file**
 
 ### Installation steps
