@@ -1,5 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 
+set -eu
+
 time1="$( date +"%r" )"
 
 install1 () {
@@ -17,7 +19,7 @@ printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m 
 printf "\e[0m"
 exit 1
 fi
-if [ "$first" != 1 ];then
+if [ "${first:-0}" != 1 ];then
 if [ -f "ubuntu.tar.gz" ];then
 rm -rf ubuntu.tar.gz
 fi
@@ -35,36 +37,66 @@ exit 1
 
 esac
 
-wget https://partner-images.canonical.com/core/${UBUNTU_VERSION}/current/ubuntu-${UBUNTU_VERSION}-core-cloudimg-${ARCHITECTURE}-root.tar.gz -q -O ubuntu.tar.gz 
+ROOTFS_NAME="ubuntu-${UBUNTU_VERSION}-core-cloudimg-${ARCHITECTURE}-root.tar.gz"
+BASE_URL="https://partner-images.canonical.com/core/${UBUNTU_VERSION}/current"
+if ! wget "${BASE_URL}/${ROOTFS_NAME}" -q -O ubuntu.tar.gz;then
+rm -rf ubuntu.tar.gz
+printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Failed to download the ubuntu rootfs.\n"
+printf "\e[0m"
+exit 1
+fi
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Download complete!\n"
+printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Verifying the checksum of the ubuntu rootfs, please wait...\n"
+if [ -z "$(command -v sha256sum)" ];then
+rm -rf ubuntu.tar.gz
+printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Please install coreutils, sha256sum is needed to verify the download.\n"
+printf "\e[0m"
+exit 1
+fi
+if ! wget "${BASE_URL}/SHA256SUMS" -q -O ubuntu.sha256sums;then
+rm -rf ubuntu.tar.gz ubuntu.sha256sums
+printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Failed to download the checksums.\n"
+printf "\e[0m"
+exit 1
+fi
+expected_sum="$(awk -v name="*${ROOTFS_NAME}" '$2 == name { print $1 }' ubuntu.sha256sums)"
+actual_sum="$(sha256sum ubuntu.tar.gz | cut -d ' ' -f 1)"
+rm -rf ubuntu.sha256sums
+if [ -z "$expected_sum" ] || [ "$expected_sum" != "$actual_sum" ];then
+rm -rf ubuntu.tar.gz
+printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Checksum verification failed, the download has been deleted.\n"
+printf "\e[0m"
+exit 1
+fi
+printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Checksum verified!\n"
 
 fi
 
-cur=`pwd`
-mkdir -p $directory
-cd $directory
+cur="$(pwd)"
+mkdir -p "$directory"
+cd "$directory"
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Decompressing the ubuntu rootfs, please wait...\n"
-proot --link2symlink tar -zxf $cur/ubuntu.tar.gz --exclude='dev'||:
+proot --link2symlink tar -zxf "$cur/ubuntu.tar.gz" --exclude='dev'||:
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m The ubuntu rootfs have been successfully decompressed!\n"
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Fixing the resolv.conf, so that you have access to the internet\n"
 printf "nameserver 8.8.8.8\nnameserver 8.8.4.4\n" > etc/resolv.conf
 stubs=()
 stubs+=('usr/bin/groups')
-for f in ${stubs[@]};do
+for f in "${stubs[@]}";do
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Writing stubs, please wait...\n"
 echo -e "#!/bin/sh\nexit" > "$f"
 done
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Successfully wrote stubs!\n"
-cd $cur
+cd "$cur"
 
 fi
 
 mkdir -p ubuntu-binds
 bin=startubuntu.sh
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Creating the start script, please wait...\n"
-cat > $bin <<- EOM
+cat > "$bin" <<- EOM
 #!/bin/bash
-cd \$(dirname \$0)
+cd "\$(dirname "\$0")"
 ## unset LD_PRELOAD in case termux-exec is installed
 unset LD_PRELOAD
 command="proot"
@@ -75,7 +107,7 @@ command+=" -0"
 command+=" -r $directory"
 if [ -n "\$(ls -A ubuntu-binds)" ]; then
     for f in ubuntu-binds/* ;do
-      . \$f
+      . "\$f"
     done
 fi
 command+=" -b /dev"
@@ -83,7 +115,10 @@ command+=" -b /proc"
 command+=" -b /sys"
 command+=" -b ubuntu-fs/tmp:/dev/shm"
 command+=" -b /data/data/com.termux"
-command+=" -b /:/host-rootfs"
+## uncomment following line to expose the whole device filesystem inside ubuntu.
+## it is commented out by default because it lets anything running in ubuntu
+## read and write the android filesystem, including termux' own data.
+#command+=" -b /:/host-rootfs"
 command+=" -b /sdcard"
 command+=" -b /storage"
 command+=" -b /mnt"
@@ -94,19 +129,18 @@ command+=" PATH=/usr/local/sbin:/usr/local/bin:/bin:/usr/bin:/sbin:/usr/sbin:/us
 command+=" TERM=\$TERM"
 command+=" LANG=C.UTF-8"
 command+=" /bin/bash --login"
-com="\$@"
-if [ -z "\$1" ];then
+if [ \$# -eq 0 ];then
     exec \$command
 else
-    \$command -c "\$com"
+    exec \$command -c "\$*"
 fi
 EOM
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m The start script has been successfully created!\n"
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Fixing shebang of startubuntu.sh, please wait...\n"
-termux-fix-shebang $bin
+termux-fix-shebang "$bin"
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Successfully fixed shebang of startubuntu.sh! \n"
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Making startubuntu.sh executable please wait...\n"
-chmod +x $bin
+chmod 700 "$bin"
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Successfully made startubuntu.sh executable\n"
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Cleaning up please wait...\n"
 rm ubuntu.tar.gz -rf
@@ -115,9 +149,9 @@ printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m
 printf "\e[0m"
 
 }
-if [ "$1" = "-y" ];then
+if [ "${1:-}" = "-y" ];then
 install1
-elif [ "$1" = "" ];then
+elif [ "${1:-}" = "" ];then
 printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;127m[QUESTION]:\e[0m \x1b[38;5;87m Do you want to install ubuntu-in-termux? [Y/n] "
 
 read cmd1
