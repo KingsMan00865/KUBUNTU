@@ -2,66 +2,93 @@
 
 time1="$( date +"%r" )"
 
+log_prefix () {
+printf "\x1b[38;5;214m[%s]\e[0m" "${time1}"
+}
+
+log_info () {
+log_prefix
+printf " \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m %s\n" "$1"
+}
+
+log_warning () {
+log_prefix
+printf " \x1b[38;5;227m[WARNING]:\e[0m \x1b[38;5;87m %s\n" "$1"
+}
+
+log_error () {
+log_prefix
+printf " \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m %s\n" "$1"
+printf "\e[0m"
+}
+
+log_question () {
+log_prefix
+printf " \x1b[38;5;127m[QUESTION]:\e[0m \x1b[38;5;87m %s" "$1"
+}
+
+require_command () {
+if [ -z "$(command -v "$1")" ];then
+log_error "Please install $1."
+exit 1
+fi
+}
+
 install1 () {
 directory=ubuntu-fs
 UBUNTU_VERSION=jammy
 if [ -d "$directory" ];then
 first=1
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;227m[WARNING]:\e[0m \x1b[38;5;87m Skipping the download and the extraction\n"
-elif [ -z "$(command -v proot)" ];then
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Please install proot.\n"
-printf "\e[0m"
-exit 1
-elif [ -z "$(command -v wget)" ];then
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Please install wget.\n"
-printf "\e[0m"
-exit 1
+log_warning "Skipping the download and the extraction"
+else
+require_command proot
+require_command wget
 fi
 if [ "$first" != 1 ];then
 if [ -f "ubuntu.tar.gz" ];then
 rm -rf ubuntu.tar.gz
 fi
 if [ ! -f "ubuntu.tar.gz" ];then
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Downloading the ubuntu rootfs, please wait...\n"
+log_info "Downloading the ubuntu rootfs, please wait..."
 ARCHITECTURE=$(dpkg --print-architecture)
 case "$ARCHITECTURE" in
 aarch64) ARCHITECTURE=arm64;;
 arm) ARCHITECTURE=armhf;;
 amd64|x86_64) ARCHITECTURE=amd64;;
 *)
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Unknown architecture :- $ARCHITECTURE"
+log_error "Unknown architecture :- $ARCHITECTURE"
 exit 1
 ;;
 
 esac
 
 wget https://partner-images.canonical.com/core/${UBUNTU_VERSION}/current/ubuntu-${UBUNTU_VERSION}-core-cloudimg-${ARCHITECTURE}-root.tar.gz -q -O ubuntu.tar.gz 
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Download complete!\n"
+log_info "Download complete!"
 
 fi
 
 cur=`pwd`
 mkdir -p $directory
 cd $directory
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Decompressing the ubuntu rootfs, please wait...\n"
+log_info "Decompressing the ubuntu rootfs, please wait..."
 proot --link2symlink tar -zxf $cur/ubuntu.tar.gz --exclude='dev'||:
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m The ubuntu rootfs have been successfully decompressed!\n"
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Fixing the resolv.conf, so that you have access to the internet\n"
+log_info "The ubuntu rootfs have been successfully decompressed!"
+log_info "Fixing the resolv.conf, so that you have access to the internet"
 printf "nameserver 8.8.8.8\nnameserver 8.8.4.4\n" > etc/resolv.conf
 stubs=()
 stubs+=('usr/bin/groups')
 for f in ${stubs[@]};do
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Writing stubs, please wait...\n"
+log_info "Writing stubs, please wait..."
 echo -e "#!/bin/sh\nexit" > "$f"
 done
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Successfully wrote stubs!\n"
+log_info "Successfully wrote stubs!"
 cd $cur
 
 fi
 
 mkdir -p ubuntu-binds
 bin=startubuntu.sh
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Creating the start script, please wait...\n"
+log_info "Creating the start script, please wait..."
 cat > $bin <<- EOM
 #!/bin/bash
 cd \$(dirname \$0)
@@ -101,36 +128,32 @@ else
     \$command -c "\$com"
 fi
 EOM
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m The start script has been successfully created!\n"
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Fixing shebang of startubuntu.sh, please wait...\n"
+log_info "The start script has been successfully created!"
+log_info "Fixing shebang of startubuntu.sh, please wait..."
 termux-fix-shebang $bin
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Successfully fixed shebang of startubuntu.sh! \n"
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Making startubuntu.sh executable please wait...\n"
+log_info "Successfully fixed shebang of startubuntu.sh! "
+log_info "Making startubuntu.sh executable please wait..."
 chmod +x $bin
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Successfully made startubuntu.sh executable\n"
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Cleaning up please wait...\n"
+log_info "Successfully made startubuntu.sh executable"
+log_info "Cleaning up please wait..."
 rm ubuntu.tar.gz -rf
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m Successfully cleaned up!\n"
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;83m[Installer thread/INFO]:\e[0m \x1b[38;5;87m The installation has been completed! You can now launch Ubuntu with ./startubuntu.sh\n"
+log_info "Successfully cleaned up!"
+log_info "The installation has been completed! You can now launch Ubuntu with ./startubuntu.sh"
 printf "\e[0m"
 
 }
 if [ "$1" = "-y" ];then
 install1
 elif [ "$1" = "" ];then
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;127m[QUESTION]:\e[0m \x1b[38;5;87m Do you want to install ubuntu-in-termux? [Y/n] "
+log_question "Do you want to install ubuntu-in-termux? [Y/n] "
 
 read cmd1
-if [ "$cmd1" = "y" ];then
-install1
-elif [ "$cmd1" = "Y" ];then
+if [ "$cmd1" = "y" ] || [ "$cmd1" = "Y" ];then
 install1
 else
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Installation aborted.\n"
-printf "\e[0m"
+log_error "Installation aborted."
 exit
 fi
 else
-printf "\x1b[38;5;214m[${time1}]\e[0m \x1b[38;5;203m[ERROR]:\e[0m \x1b[38;5;87m Installation aborted.\n"
-printf "\e[0m"
+log_error "Installation aborted."
 fi
